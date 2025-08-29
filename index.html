@@ -94,6 +94,11 @@
         .status-offline {
             color: #ff3b30;
         }
+        .api-status {
+            margin-top: 15px;
+            font-size: 0.8rem;
+            color: #555;
+        }
     </style>
 </head>
 <body>
@@ -107,59 +112,55 @@
         </label>
         
         <p class="connection-status">
-            连接状态：<span id="ws-status" class="status-offline">未连接</span>
+            WebSocket 状态：<span id="ws-status" class="status-offline">未连接</span>
+        </p>
+        <p class="api-status">
+            HTTP API 拉取状态：<span id="api-status">未开始</span>
         </p>
     </div>
 
     <script>
-        // MixIO 配置（使用你的主题）
-        const MIXIO_WS_URL = 'ws://mixio.mixly.cn:8083'; // MixIO WebSocket 地址
-        const TOPIC = 'button'; // 开关组件消息主题
+        // MixIO 配置
+        const MIXIO_WS_URL = 'ws://mixio.mixly.cn:8083'; // WebSocket 地址
+        const MIXIO_API_URL = 'https://mixio.mixly.cn/api/v1/getData'; // HTTP API 地址
+        const USER = '3027065581@qq.com';
+        const PASSWORD = 'ae87fd22b6e7a085d027d4694de1f387';
+        const PROJECT = 'myaaa';
+        const TOPIC = 'button';
 
         // DOM 元素
         const switchEl = document.getElementById('device-switch');
         const stateText = document.getElementById('current-state');
         const wsStatusEl = document.getElementById('ws-status');
+        const apiStatusEl = document.getElementById('api-status');
 
         // WebSocket 连接
         let ws;
 
-        // 初始化连接
+        // 初始化 WebSocket 连接
         function connectWebSocket() {
-            // 关闭现有连接
             if (ws) ws.close();
-
-            // 创建新连接
             ws = new WebSocket(MIXIO_WS_URL);
 
-            // 连接成功
             ws.onopen = () => {
                 console.log('WebSocket 已连接');
                 wsStatusEl.textContent = '已连接';
                 wsStatusEl.className = 'status-online';
             };
 
-            // 接收消息（设备状态更新）
             ws.onmessage = (event) => {
                 const message = event.data.trim();
-                console.log('收到消息：', message);
-                
-                // 更新开关状态（1=开，0=关）
-                const isOn = message === '1';
-                switchEl.checked = isOn;
-                stateText.textContent = isOn ? '开启' : '关闭';
+                console.log('WebSocket 收到消息：', message);
+                updateSwitchState(message);
             };
 
-            // 连接关闭
             ws.onclose = () => {
                 console.log('WebSocket 已断开');
                 wsStatusEl.textContent = '已断开（尝试重连）';
                 wsStatusEl.className = 'status-offline';
-                // 自动重连
                 setTimeout(connectWebSocket, 3000);
             };
 
-            // 连接错误
             ws.onerror = (error) => {
                 console.error('WebSocket 错误：', error);
                 wsStatusEl.textContent = '连接错误';
@@ -167,24 +168,60 @@
             };
         }
 
-        // 发送控制指令
-        function sendCommand(state) {
+        // 发送控制指令（WebSocket）
+        function sendCommandViaWS(state) {
             if (ws && ws.readyState === WebSocket.OPEN) {
                 const command = state ? '1' : '0';
                 ws.send(command);
-                console.log('发送指令：', command);
+                console.log('WebSocket 发送指令：', command);
             } else {
-                alert('未连接到服务器，请稍后重试');
+                alert('WebSocket 未连接，请稍后重试');
+                // 尝试 HTTP API 发送（可选，若 API 支持发送）
+                // sendCommandViaAPI(state);
             }
         }
 
-        // 绑定开关事件
+        // HTTP API 获取数据
+        function fetchDataViaAPI() {
+            const url = `${MIXIO_API_URL}?user=${USER}&password=${PASSWORD}&project=${PROJECT}&topic=${TOPIC}&num=1`;
+            fetch(url)
+                .then(response => {
+                    if (!response.ok) throw new Error('API 请求失败');
+                    return response.json();
+                })
+                .then(data => {
+                    console.log('HTTP API 拉取数据：', data);
+                    apiStatusEl.textContent = '拉取成功';
+                    // 假设返回数据中有 message 字段对应主题消息
+                    if (data && data.message) {
+                        updateSwitchState(data.message);
+                    }
+                })
+                .catch(error => {
+                    console.error('HTTP API 错误：', error);
+                    apiStatusEl.textContent = '拉取失败';
+                });
+        }
+
+        // 更新开关状态
+        function updateSwitchState(message) {
+            const isOn = message === '1';
+            switchEl.checked = isOn;
+            stateText.textContent = isOn ? '开启' : '关闭';
+        }
+
+        // 绑定开关事件（优先用 WebSocket 发送）
         switchEl.addEventListener('change', (e) => {
-            sendCommand(e.target.checked);
+            sendCommandViaWS(e.target.checked);
         });
 
-        // 初始连接
+        // 初始连接 WebSocket
         connectWebSocket();
+
+        // 定时拉取 HTTP API（每 10 秒一次）
+        setInterval(fetchDataViaAPI, 10000);
+        // 页面加载后立即拉取一次
+        fetchDataViaAPI();
     </script>
 </body>
 </html>
